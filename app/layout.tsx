@@ -1,9 +1,17 @@
 import "./globals.css";
 import type { Metadata } from "next";
+import { Plus_Jakarta_Sans } from "next/font/google";
+
+const display = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-display",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "Next.js Premium Startup Boilerplate",
-  description: "Created using the ultimate interactive Next.js stack generator CLI.",
+  title: "MightSee — Build mobile apps with AI",
+  description:
+    "Describe your idea and MightSee's AI agent designs and builds a production-ready mobile app for you.",
 };
 
 export default function RootLayout({
@@ -12,10 +20,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body style={{ margin: 0, padding: 0 }}>
-        {children}
-      </body>
+    <html lang="en" className={display.variable}>
+      <body className="min-h-dvh antialiased">{children}</body>
     </html>
   );
 }
