@@ -64,3 +64,55 @@ export const creditTransactions = pgTable(
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type CreditTransaction = typeof creditTransactions.$inferSelect;
+
+export const PROJECT_STATUSES = ["created", "generating", "ready", "failed"] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+/**
+ * Mobile app projects created by users from a prompt and optional reference assets.
+ */
+export const projects = pgTable(
+  "projects",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    prompt: text("prompt").notNull(),
+    status: text("status", { enum: PROJECT_STATUSES }).notNull().default("created"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [index("projects_user_created_idx").on(t.userId, t.createdAt)]
+);
+
+/**
+ * Reference files uploaded to CloudHike S3 Storage when a project is created.
+ */
+export const projectAssets = pgTable(
+  "project_assets",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    storageKey: text("storage_key").notNull().unique(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("project_assets_project_idx").on(t.projectId)]
+);
+
+export type DbProject = typeof projects.$inferSelect;
+export type NewDbProject = typeof projects.$inferInsert;
+export type DbProjectAsset = typeof projectAssets.$inferSelect;
+export type NewDbProjectAsset = typeof projectAssets.$inferInsert;

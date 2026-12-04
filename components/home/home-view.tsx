@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Sparkles } from "lucide-react";
+import { useRouter } from "next/navigation";
 
 import { useAuth } from "@/components/auth/auth-provider";
 import { SiteHeader } from "@/components/home/site-header";
@@ -9,59 +9,114 @@ import { SignInDialog, type AuthDialogMode } from "@/components/home/sign-in-dia
 import { PromptBox, type PromptAttachment } from "@/components/home/prompt-box";
 import { SuggestionChips } from "@/components/home/suggestion-chips";
 import { CommunitySection, MyProjectsSection } from "@/components/home/app-sections";
+import type { UserProjectSummary } from "@/components/home/app-cards";
 import type { AuthUser } from "@/lib/auth-client";
-import { sampleProjects, type Project } from "@/lib/placeholder-data";
 
 type PendingSubmission = {
   prompt: string;
   attachments: PromptAttachment[];
 };
 
-function projectFromPrompt(prompt: string): Project {
-  const words = prompt
-    .replace(/^(build|create|design|make)\s+(me\s+)?(an?\s+)?/i, "")
-    .split(/\s+/)
-    .slice(0, 3)
-    .join(" ")
-    .replace(/[^\w\s-]/g, "");
-  const name = words ? words.charAt(0).toUpperCase() + words.slice(1) : "Untitled app";
-
-  return {
-    id: `p-${Date.now()}`,
-    name,
-    description: prompt,
-    category: "New",
-    author: "You",
-    likes: 0,
-    remixes: 0,
-    icon: Sparkles,
-    gradient: "from-violet-100 via-fuchsia-50 to-sky-50",
-    accent: "bg-violet-500",
-    status: "generating",
-    updatedAt: "just now",
-  };
-}
-
 const PENDING_PROMPT_STORAGE_KEY = "mightsee_pending_prompt";
 
 export function HomeView() {
+  const router = useRouter();
   const { user, isPending, socialError, clearSocialError, setUser, signOut } = useAuth();
 
   const [prompt, setPrompt] = React.useState("");
   const [authDialogOpen, setAuthDialogOpen] = React.useState(false);
   const [authDialogMode, setAuthDialogMode] = React.useState<AuthDialogMode>("sign-in");
-  const [projects, setProjects] = React.useState<Project[]>(sampleProjects);
+  const [projects, setProjects] = React.useState<UserProjectSummary[]>([]);
+  const [projectsLoading, setProjectsLoading] = React.useState(false);
+  const [creating, setCreating] = React.useState(false);
+  const [createStatus, setCreateStatus] = React.useState<string | null>(null);
+  const [createError, setCreateError] = React.useState<string | null>(null);
   const [pendingSubmission, setPendingSubmission] = React.useState<PendingSubmission | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
 
-  const startProject = React.useCallback((submission: PendingSubmission) => {
-    // TODO: send submission.prompt + submission.attachments to the AI agent backend.
-    setProjects((prev) => [projectFromPrompt(submission.prompt), ...prev]);
-    setPrompt("");
-    requestAnimationFrame(() =>
-      document.getElementById("projects")?.scrollIntoView({ behavior: "smooth" })
-    );
-  }, []);
+  // Load real projects from Postgres whenever the user is signed in.
+  React.useEffect(() => {
+    if (!user) {
+      setProjects([]);
+      return;
+    }
+
+    let active = true;
+    setProjectsLoading(true);
+    fetch("/api/projects", { credentials: "same-origin", cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : { projects: [] }))
+      .then((data) => {
+        if (!active) return;
+        setProjects(Array.isArray(data?.projects) ? data.projects : []);
+      })
+      .catch(() => {
+        if (active) setProjects([]);
+      })
+      .finally(() => {
+        if (active) setProjectsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const createProject = React.useCallback(
+    async (submission: PendingSubmission) => {
+      setCreateError(null);
+      setCreating(true);
+      const count = submission.attachments.length;
+      setCreateStatus(
+        count > 0
+          ? `Uploading ${count} ${count === 1 ? "asset" : "assets"} & creating project…`
+          : "Creating project…"
+      );
+
+      try {
+        const formData = new FormData();
+        formData.append("prompt", submission.prompt);
+        for (const attachment of submission.attachments) {
+          formData.append("files", attachment.file, attachment.file.name);
+        }
+
+        const res = await fetch("/api/projects", {
+          method: "POST",
+          body: formData,
+          credentials: "same-origin",
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (res.status === 401) {
+          setCreating(false);
+          setCreateStatus(null);
+          setPendingSubmission(submission);
+          setAuthDialogMode("sign-in");
+          setAuthDialogOpen(true);
+          return;
+        }
+
+        if (!res.ok || !data?.project?.id) {
+          setCreateError(
+            typeof data?.error === "string"
+              ? data.error
+              : "Could not create your project. Please try again."
+          );
+          setCreating(false);
+          setCreateStatus(null);
+          return;
+        }
+
+        setCreateStatus("Opening workspace…");
+        setProjects((prev) => [data.project as UserProjectSummary, ...prev]);
+        router.push(`/workspace/${data.project.id}`);
+      } catch {
+        setCreateError("Network error while creating project. Please try again.");
+        setCreating(false);
+        setCreateStatus(null);
+      }
+    },
+    [router]
+  );
 
   // Resume a pending prompt after returning from Google/GitHub OAuth redirect.
   React.useEffect(() => {
@@ -71,13 +126,12 @@ export function HomeView() {
 
     if (user) {
       window.sessionStorage.removeItem(PENDING_PROMPT_STORAGE_KEY);
-      startProject({ prompt: saved, attachments: [] });
+      void createProject({ prompt: saved, attachments: [] });
     } else if (socialError) {
-      // Restore the typed prompt if social sign-in failed or was cancelled.
       window.sessionStorage.removeItem(PENDING_PROMPT_STORAGE_KEY);
       setPrompt(saved);
     }
-  }, [isPending, user, socialError, startProject]);
+  }, [isPending, user, socialError, createProject]);
 
   // If OAuth returned an error in the URL fragment, open the dialog to show it.
   React.useEffect(() => {
@@ -93,12 +147,13 @@ export function HomeView() {
   }
 
   function handleSubmit(payload: PendingSubmission) {
+    setCreateError(null);
     if (!user) {
       setPendingSubmission(payload);
       openAuthDialog("sign-in");
       return;
     }
-    startProject(payload);
+    void createProject(payload);
   }
 
   function handleBeforeSocialRedirect() {
@@ -116,7 +171,7 @@ export function HomeView() {
     if (pendingSubmission) {
       const submission = pendingSubmission;
       setPendingSubmission(null);
-      startProject(submission);
+      void createProject(submission);
     }
   }
 
@@ -125,7 +180,7 @@ export function HomeView() {
     if (!open) {
       clearSocialError();
       if (!user) {
-        // Keep prompt text in the box, just cancel the auto-submit trigger.
+        // Keep prompt text & attachments in the box, just cancel the auto-submit trigger.
         setPendingSubmission(null);
       }
     }
@@ -186,9 +241,15 @@ export function HomeView() {
           <div className="mt-10 w-full animate-in fade-in-0 slide-in-from-bottom-4 duration-700">
             <PromptBox
               value={prompt}
-              onChange={setPrompt}
+              onChange={(v) => {
+                setPrompt(v);
+                if (createError) setCreateError(null);
+              }}
               onSubmit={handleSubmit}
               textareaRef={textareaRef}
+              submitting={creating}
+              statusMessage={createStatus}
+              errorMessage={createError}
             />
           </div>
 
@@ -209,6 +270,7 @@ export function HomeView() {
           ) : user ? (
             <MyProjectsSection
               projects={projects}
+              loading={projectsLoading}
               userName={user.name}
               onNewProject={() => focusPrompt()}
             />

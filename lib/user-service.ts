@@ -1,6 +1,10 @@
 import { eq, sql } from "drizzle-orm";
 import { creditTransactions, db, SIGNUP_BONUS_CREDITS, users, type User } from "@/db";
-import type { CloudHikeAuthUser } from "@/lib/cloudhike-auth";
+import {
+  cloudHikeGetSession,
+  getSessionCookie,
+  type CloudHikeAuthUser,
+} from "@/lib/cloudhike-auth";
 
 export type PublicUser = {
   id: string;
@@ -106,4 +110,18 @@ export async function syncUserInDb(
   });
 
   return toPublicUser(row);
+}
+
+/**
+ * Resolves the currently signed-in user from the HttpOnly session cookie.
+ * Returns null if unauthenticated or if the upstream session is invalid.
+ */
+export async function getAuthenticatedUser(): Promise<PublicUser | null> {
+  const token = await getSessionCookie();
+  if (!token) return null;
+
+  const authUser = await cloudHikeGetSession(token);
+  if (!authUser) return null;
+
+  return syncUserInDb(authUser, { grantSignupBonus: false });
 }
