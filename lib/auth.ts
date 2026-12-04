@@ -1,8 +1,12 @@
-import { betterAuth } from "better-auth";
-
-export const auth = betterAuth({
-  // Connect your database instance here (e.g., using drizzleAdapter or prismaAdapter)
-  emailAndPassword: {
-    enabled: true,
-  }
-});
+export {
+  SESSION_COOKIE_NAME,
+  CloudHikeAuthError,
+  cloudHikeSignUp,
+  cloudHikeSignIn,
+  cloudHikeGetSession,
+  cloudHikeSignOut,
+  setSessionCookie,
+  getSessionCookie,
+  clearSessionCookie,
+  type CloudHikeAuthUser,
+} from "@/lib/cloudhike-auth";

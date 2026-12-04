@@ -2,11 +2,13 @@
 
 import * as React from "react";
 import {
+  AlertCircle,
   ArrowUp,
   FileCode2,
   FileImage,
   FileText,
   File as FileIcon,
+  Loader2,
   Paperclip,
   Smartphone,
   UploadCloud,
@@ -44,11 +46,17 @@ export function PromptBox({
   onChange,
   onSubmit,
   textareaRef,
+  submitting = false,
+  statusMessage = null,
+  errorMessage = null,
 }: {
   value: string;
   onChange: (value: string) => void;
   onSubmit: (payload: { prompt: string; attachments: PromptAttachment[] }) => void;
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
+  submitting?: boolean;
+  statusMessage?: string | null;
+  errorMessage?: string | null;
 }) {
   const [attachments, setAttachments] = React.useState<PromptAttachment[]>([]);
   const [isDragging, setIsDragging] = React.useState(false);
@@ -58,7 +66,7 @@ export function PromptBox({
   const ref = textareaRef ?? localRef;
   const dragDepth = React.useRef(0);
 
-  const canSend = value.trim().length > 0;
+  const canSend = value.trim().length > 0 && !submitting;
 
   // Auto-grow textarea
   React.useLayoutEffect(() => {
@@ -188,11 +196,12 @@ export function PromptBox({
           ref={ref}
           value={value}
           rows={3}
+          disabled={submitting}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           placeholder="Describe your app idea… e.g. “A habit tracker with streaks, reminders and a calming design”"
-          className="block min-h-[96px] w-full resize-none bg-transparent px-4 pt-3 pb-2 text-[15px] leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 sm:text-base"
+          className="block min-h-[96px] w-full resize-none bg-transparent px-4 pt-3 pb-2 text-[15px] leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 disabled:opacity-60 sm:text-base"
         />
 
         {/* Toolbar */}
@@ -212,7 +221,7 @@ export function PromptBox({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              disabled={attachments.length >= MAX_FILES}
+              disabled={submitting || attachments.length >= MAX_FILES}
               className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-white px-3 text-[13px] font-medium text-foreground/75 transition hover:border-foreground/20 hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
               aria-label="Attach files"
             >
@@ -231,21 +240,34 @@ export function PromptBox({
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-muted-foreground sm:inline">
-              <kbd className="font-sans">Shift</kbd> + <kbd className="font-sans">Enter</kbd> for new line
-            </span>
+            {statusMessage ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-violet-700">
+                <Loader2 className="size-3.5 animate-spin" />
+                {statusMessage}
+              </span>
+            ) : (
+              <span className="hidden text-xs text-muted-foreground sm:inline">
+                <kbd className="font-sans">Shift</kbd> + <kbd className="font-sans">Enter</kbd> for new line
+              </span>
+            )}
             <button
               type="submit"
               disabled={!canSend}
-              aria-label="Send prompt"
+              aria-label={submitting ? "Creating project" : "Send prompt"}
               className={cn(
                 "inline-flex size-10 items-center justify-center rounded-full transition-all duration-200",
-                canSend
-                  ? "bg-foreground text-background shadow-md hover:scale-105 hover:bg-foreground/90 active:scale-95"
-                  : "cursor-not-allowed bg-muted text-muted-foreground"
+                submitting
+                  ? "cursor-wait bg-violet-600 text-white shadow-md"
+                  : canSend
+                    ? "bg-foreground text-background shadow-md hover:scale-105 hover:bg-foreground/90 active:scale-95"
+                    : "cursor-not-allowed bg-muted text-muted-foreground"
               )}
             >
-              <ArrowUp className="size-[18px]" strokeWidth={2.5} />
+              {submitting ? (
+                <Loader2 className="size-[18px] animate-spin" />
+              ) : (
+                <ArrowUp className="size-[18px]" strokeWidth={2.5} />
+              )}
             </button>
           </div>
         </div>
@@ -259,6 +281,16 @@ export function PromptBox({
           </div>
         )}
       </form>
+
+      {errorMessage && (
+        <div
+          role="alert"
+          className="mt-3 flex items-center justify-center gap-2 rounded-2xl border border-destructive/20 bg-destructive/8 px-4 py-2.5 text-sm text-destructive animate-in fade-in-0"
+        >
+          <AlertCircle className="size-4 shrink-0" />
+          <span>{errorMessage}</span>
+        </div>
+      )}
 
       {notice && (
         <p

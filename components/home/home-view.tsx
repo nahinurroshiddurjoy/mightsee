@@ -1,75 +1,190 @@
 "use client";
 
 import * as React from "react";
-import { Sparkles } from "lucide-react";
+import { useRouter } from "next/navigation";
 
+import { useAuth } from "@/components/auth/auth-provider";
 import { SiteHeader } from "@/components/home/site-header";
-import { SignInDialog } from "@/components/home/sign-in-dialog";
+import { SignInDialog, type AuthDialogMode } from "@/components/home/sign-in-dialog";
 import { PromptBox, type PromptAttachment } from "@/components/home/prompt-box";
 import { SuggestionChips } from "@/components/home/suggestion-chips";
 import { CommunitySection, MyProjectsSection } from "@/components/home/app-sections";
-import { authClient } from "@/lib/auth-client";
-import { sampleProjects, type Project } from "@/lib/placeholder-data";
+import type { UserProjectSummary } from "@/components/home/app-cards";
+import type { AuthUser } from "@/lib/auth-client";
 
-function projectFromPrompt(prompt: string): Project {
-  const words = prompt
-    .replace(/^(build|create|design|make)\s+(me\s+)?(an?\s+)?/i, "")
-    .split(/\s+/)
-    .slice(0, 3)
-    .join(" ")
-    .replace(/[^\w\s-]/g, "");
-  const name = words ? words.charAt(0).toUpperCase() + words.slice(1) : "Untitled app";
+type PendingSubmission = {
+  prompt: string;
+  attachments: PromptAttachment[];
+};
 
-  return {
-    id: `p-${Date.now()}`,
-    name,
-    description: prompt,
-    category: "New",
-    author: "You",
-    likes: 0,
-    remixes: 0,
-    icon: Sparkles,
-    gradient: "from-violet-100 via-fuchsia-50 to-sky-50",
-    accent: "bg-violet-500",
-    status: "generating",
-    updatedAt: "just now",
-  };
-}
+const PENDING_PROMPT_STORAGE_KEY = "mightsee_pending_prompt";
 
 export function HomeView() {
-  const { data: session, isPending } = authClient.useSession();
-  const user = session?.user ?? null;
+  const router = useRouter();
+  const { user, isPending, socialError, clearSocialError, setUser, signOut } = useAuth();
 
   const [prompt, setPrompt] = React.useState("");
-  const [signInOpen, setSignInOpen] = React.useState(false);
-  const [projects, setProjects] = React.useState<Project[]>(sampleProjects);
-  const [pendingPrompt, setPendingPrompt] = React.useState<string | null>(null);
+  const [authDialogOpen, setAuthDialogOpen] = React.useState(false);
+  const [authDialogMode, setAuthDialogMode] = React.useState<AuthDialogMode>("sign-in");
+  const [projects, setProjects] = React.useState<UserProjectSummary[]>([]);
+  const [projectsLoading, setProjectsLoading] = React.useState(false);
+  const [creating, setCreating] = React.useState(false);
+  const [createStatus, setCreateStatus] = React.useState<string | null>(null);
+  const [createError, setCreateError] = React.useState<string | null>(null);
+  const [pendingSubmission, setPendingSubmission] = React.useState<PendingSubmission | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
 
-  const startProject = React.useCallback((text: string) => {
-    setProjects((prev) => [projectFromPrompt(text), ...prev]);
-    setPrompt("");
-    requestAnimationFrame(() =>
-      document.getElementById("projects")?.scrollIntoView({ behavior: "smooth" })
-    );
-  }, []);
-
-  // After signing in, continue with the prompt the user submitted while signed out.
+  // Load real projects from Postgres whenever the user is signed in.
   React.useEffect(() => {
-    if (user && pendingPrompt) {
-      startProject(pendingPrompt);
-      setPendingPrompt(null);
-    }
-  }, [user, pendingPrompt, startProject]);
-
-  function handleSubmit({ prompt: text }: { prompt: string; attachments: PromptAttachment[] }) {
-    // TODO: send prompt + attachments to the agent backend.
     if (!user) {
-      setPendingPrompt(text);
-      setSignInOpen(true);
+      setProjects([]);
       return;
     }
-    startProject(text);
+
+    let active = true;
+    setProjectsLoading(true);
+    fetch("/api/projects", { credentials: "same-origin", cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : { projects: [] }))
+      .then((data) => {
+        if (!active) return;
+        setProjects(Array.isArray(data?.projects) ? data.projects : []);
+      })
+      .catch(() => {
+        if (active) setProjects([]);
+      })
+      .finally(() => {
+        if (active) setProjectsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const createProject = React.useCallback(
+    async (submission: PendingSubmission) => {
+      setCreateError(null);
+      setCreating(true);
+      const count = submission.attachments.length;
+      setCreateStatus(
+        count > 0
+          ? `Uploading ${count} ${count === 1 ? "asset" : "assets"} & creating project…`
+          : "Creating project…"
+      );
+
+      try {
+        const formData = new FormData();
+        formData.append("prompt", submission.prompt);
+        for (const attachment of submission.attachments) {
+          formData.append("files", attachment.file, attachment.file.name);
+        }
+
+        const res = await fetch("/api/projects", {
+          method: "POST",
+          body: formData,
+          credentials: "same-origin",
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (res.status === 401) {
+          setCreating(false);
+          setCreateStatus(null);
+          setPendingSubmission(submission);
+          setAuthDialogMode("sign-in");
+          setAuthDialogOpen(true);
+          return;
+        }
+
+        if (!res.ok || !data?.project?.id) {
+          setCreateError(
+            typeof data?.error === "string"
+              ? data.error
+              : "Could not create your project. Please try again."
+          );
+          setCreating(false);
+          setCreateStatus(null);
+          return;
+        }
+
+        setCreateStatus("Opening workspace…");
+        setProjects((prev) => [data.project as UserProjectSummary, ...prev]);
+        router.push(`/workspace/${data.project.id}`);
+      } catch {
+        setCreateError("Network error while creating project. Please try again.");
+        setCreating(false);
+        setCreateStatus(null);
+      }
+    },
+    [router]
+  );
+
+  // Resume a pending prompt after returning from Google/GitHub OAuth redirect.
+  React.useEffect(() => {
+    if (isPending || typeof window === "undefined") return;
+    const saved = window.sessionStorage.getItem(PENDING_PROMPT_STORAGE_KEY);
+    if (!saved) return;
+
+    if (user) {
+      window.sessionStorage.removeItem(PENDING_PROMPT_STORAGE_KEY);
+      setPrompt(saved);
+      void createProject({ prompt: saved, attachments: [] });
+    } else if (socialError) {
+      window.sessionStorage.removeItem(PENDING_PROMPT_STORAGE_KEY);
+      setPrompt(saved);
+    }
+  }, [isPending, user, socialError, createProject]);
+
+  // If OAuth returned an error in the URL fragment, open the dialog to show it.
+  React.useEffect(() => {
+    if (socialError) {
+      setAuthDialogMode("sign-in");
+      setAuthDialogOpen(true);
+    }
+  }, [socialError]);
+
+  function openAuthDialog(mode: AuthDialogMode) {
+    setAuthDialogMode(mode);
+    setAuthDialogOpen(true);
+  }
+
+  function handleSubmit(payload: PendingSubmission) {
+    setCreateError(null);
+    if (!user) {
+      setPendingSubmission(payload);
+      openAuthDialog("sign-in");
+      return;
+    }
+    void createProject(payload);
+  }
+
+  function handleBeforeSocialRedirect() {
+    const toSave = pendingSubmission?.prompt || prompt.trim();
+    if (toSave && typeof window !== "undefined") {
+      window.sessionStorage.setItem(PENDING_PROMPT_STORAGE_KEY, toSave);
+    }
+  }
+
+  function handleAuthenticated(authenticatedUser: AuthUser) {
+    setUser(authenticatedUser);
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem(PENDING_PROMPT_STORAGE_KEY);
+    }
+    if (pendingSubmission) {
+      const submission = pendingSubmission;
+      setPendingSubmission(null);
+      void createProject(submission);
+    }
+  }
+
+  function handleDialogOpenChange(open: boolean) {
+    setAuthDialogOpen(open);
+    if (!open) {
+      clearSocialError();
+      if (!user) {
+        // Keep prompt text & attachments in the box, just cancel the auto-submit trigger.
+        setPendingSubmission(null);
+      }
+    }
   }
 
   function focusPrompt(text?: string) {
@@ -94,8 +209,9 @@ export function HomeView() {
       <SiteHeader
         user={user}
         isPending={isPending}
-        onSignIn={() => setSignInOpen(true)}
-        onSignOut={() => authClient.signOut()}
+        onSignIn={() => openAuthDialog("sign-in")}
+        onSignUp={() => openAuthDialog("sign-up")}
+        onSignOut={signOut}
       />
 
       <main className="relative">
@@ -126,9 +242,15 @@ export function HomeView() {
           <div className="mt-10 w-full animate-in fade-in-0 slide-in-from-bottom-4 duration-700">
             <PromptBox
               value={prompt}
-              onChange={setPrompt}
+              onChange={(v) => {
+                setPrompt(v);
+                if (createError) setCreateError(null);
+              }}
               onSubmit={handleSubmit}
               textareaRef={textareaRef}
+              submitting={creating}
+              statusMessage={createStatus}
+              errorMessage={createError}
             />
           </div>
 
@@ -149,6 +271,7 @@ export function HomeView() {
           ) : user ? (
             <MyProjectsSection
               projects={projects}
+              loading={projectsLoading}
               userName={user.name}
               onNewProject={() => focusPrompt()}
             />
@@ -169,7 +292,16 @@ export function HomeView() {
         </div>
       </footer>
 
-      <SignInDialog open={signInOpen} onOpenChange={setSignInOpen} />
+      <SignInDialog
+        open={authDialogOpen}
+        onOpenChange={handleDialogOpenChange}
+        defaultMode={authDialogMode}
+        promptPending={Boolean(pendingSubmission)}
+        externalError={socialError}
+        onClearExternalError={clearSocialError}
+        onBeforeSocialRedirect={handleBeforeSocialRedirect}
+        onAuthenticated={handleAuthenticated}
+      />
     </div>
   );
 }

@@ -3,8 +3,12 @@
 import * as React from "react";
 import { ArrowRight, Plus, Search } from "lucide-react";
 
-import { CommunityAppCard, ProjectCard } from "@/components/home/app-cards";
-import { communityApps, type Project } from "@/lib/placeholder-data";
+import {
+  CommunityAppCard,
+  ProjectCard,
+  type UserProjectSummary,
+} from "@/components/home/app-cards";
+import { communityApps } from "@/lib/placeholder-data";
 import { cn } from "@/lib/utils";
 
 function SectionHeading({
@@ -84,16 +88,20 @@ export function CommunitySection() {
 
 export function MyProjectsSection({
   projects,
+  loading = false,
   userName,
   onNewProject,
 }: {
-  projects: Project[];
+  projects: UserProjectSummary[];
+  loading?: boolean;
   userName?: string | null;
   onNewProject: () => void;
 }) {
   const [query, setQuery] = React.useState("");
-  const filtered = projects.filter((p) =>
-    p.name.toLowerCase().includes(query.trim().toLowerCase())
+  const filtered = projects.filter(
+    (p) =>
+      p.name.toLowerCase().includes(query.trim().toLowerCase()) ||
+      p.prompt.toLowerCase().includes(query.trim().toLowerCase())
   );
   const firstName = userName?.split(" ")[0];
 
@@ -102,19 +110,27 @@ export function MyProjectsSection({
       <SectionHeading
         eyebrow="Your workspace"
         title={firstName ? `${firstName}'s projects` : "Your projects"}
-        description={`${projects.length} ${projects.length === 1 ? "project" : "projects"} · pick up where you left off.`}
+        description={
+          loading
+            ? "Loading your projects…"
+            : projects.length === 0
+              ? "Enter a prompt above to create your first mobile app project."
+              : `${projects.length} ${projects.length === 1 ? "project" : "projects"} · pick up where you left off.`
+        }
         action={
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search projects"
-              aria-label="Search projects"
-              className="h-10 w-full rounded-full border border-border bg-white pr-4 pl-10 text-sm outline-none transition placeholder:text-muted-foreground focus:border-violet-300 focus:ring-4 focus:ring-violet-100"
-            />
-          </div>
+          projects.length > 0 ? (
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search projects"
+                aria-label="Search projects"
+                className="h-10 w-full rounded-full border border-border bg-white pr-4 pl-10 text-sm outline-none transition placeholder:text-muted-foreground focus:border-violet-300 focus:ring-4 focus:ring-violet-100"
+              />
+            </div>
+          ) : undefined
         }
       />
 
@@ -130,19 +146,23 @@ export function MyProjectsSection({
           <span>
             <span className="block text-sm font-semibold">New project</span>
             <span className="mt-0.5 block text-xs text-muted-foreground">
-              Describe an idea and let AI build it
+              Describe an idea and attach reference assets
             </span>
           </span>
         </button>
 
-        {filtered.map((project) => (
-          <div key={project.id} className="animate-in fade-in-0 slide-in-from-bottom-2">
-            <ProjectCard project={project} />
-          </div>
-        ))}
+        {loading
+          ? Array.from({ length: 3 }).map((_, i) => (
+              <div key={i} className="h-64 animate-pulse rounded-3xl bg-muted/70" />
+            ))
+          : filtered.map((project) => (
+              <div key={project.id} className="animate-in fade-in-0 slide-in-from-bottom-2">
+                <ProjectCard project={project} />
+              </div>
+            ))}
       </div>
 
-      {query && filtered.length === 0 && (
+      {!loading && query && filtered.length === 0 && (
         <p className="mt-6 text-center text-sm text-muted-foreground">
           No projects match “{query}”.
         </p>
