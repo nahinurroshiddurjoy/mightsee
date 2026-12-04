@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 
 export const SESSION_COOKIE_NAME = "mightsee_session";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
+const AUTH_FETCH_TIMEOUT_MS = 10_000;
 
 export type CloudHikeAuthUser = {
   id: string;
@@ -66,6 +67,7 @@ export async function cloudHikeSignUp(input: {
     },
     body: JSON.stringify(input),
     cache: "no-store",
+    signal: AbortSignal.timeout(AUTH_FETCH_TIMEOUT_MS),
   });
 
   if (!res.ok) throw await parseError(res);
@@ -90,6 +92,7 @@ export async function cloudHikeSignIn(input: {
     },
     body: JSON.stringify(input),
     cache: "no-store",
+    signal: AbortSignal.timeout(AUTH_FETCH_TIMEOUT_MS),
   });
 
   if (!res.ok) throw await parseError(res);
@@ -110,6 +113,7 @@ export async function cloudHikeGetSession(token: string): Promise<CloudHikeAuthU
       authorization: `Bearer ${token}`,
     },
     cache: "no-store",
+    signal: AbortSignal.timeout(AUTH_FETCH_TIMEOUT_MS),
   });
 
   if (!res.ok) return null;
@@ -133,6 +137,7 @@ export async function cloudHikeSignOut(token: string): Promise<void> {
       },
       body: JSON.stringify({}),
       cache: "no-store",
+      signal: AbortSignal.timeout(AUTH_FETCH_TIMEOUT_MS),
     });
   } catch {
     // Best-effort upstream sign-out; local cookie is always cleared.
