@@ -3,13 +3,19 @@
 import * as React from "react";
 import { Sparkles } from "lucide-react";
 
+import { useAuth } from "@/components/auth/auth-provider";
 import { SiteHeader } from "@/components/home/site-header";
-import { SignInDialog } from "@/components/home/sign-in-dialog";
+import { SignInDialog, type AuthDialogMode } from "@/components/home/sign-in-dialog";
 import { PromptBox, type PromptAttachment } from "@/components/home/prompt-box";
 import { SuggestionChips } from "@/components/home/suggestion-chips";
 import { CommunitySection, MyProjectsSection } from "@/components/home/app-sections";
-import { authClient } from "@/lib/auth-client";
+import type { AuthUser } from "@/lib/auth-client";
 import { sampleProjects, type Project } from "@/lib/placeholder-data";
+
+type PendingSubmission = {
+  prompt: string;
+  attachments: PromptAttachment[];
+};
 
 function projectFromPrompt(prompt: string): Project {
   const words = prompt
@@ -36,40 +42,93 @@ function projectFromPrompt(prompt: string): Project {
   };
 }
 
+const PENDING_PROMPT_STORAGE_KEY = "mightsee_pending_prompt";
+
 export function HomeView() {
-  const { data: session, isPending } = authClient.useSession();
-  const user = session?.user ?? null;
+  const { user, isPending, socialError, clearSocialError, setUser, signOut } = useAuth();
 
   const [prompt, setPrompt] = React.useState("");
-  const [signInOpen, setSignInOpen] = React.useState(false);
+  const [authDialogOpen, setAuthDialogOpen] = React.useState(false);
+  const [authDialogMode, setAuthDialogMode] = React.useState<AuthDialogMode>("sign-in");
   const [projects, setProjects] = React.useState<Project[]>(sampleProjects);
-  const [pendingPrompt, setPendingPrompt] = React.useState<string | null>(null);
+  const [pendingSubmission, setPendingSubmission] = React.useState<PendingSubmission | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
 
-  const startProject = React.useCallback((text: string) => {
-    setProjects((prev) => [projectFromPrompt(text), ...prev]);
+  const startProject = React.useCallback((submission: PendingSubmission) => {
+    // TODO: send submission.prompt + submission.attachments to the AI agent backend.
+    setProjects((prev) => [projectFromPrompt(submission.prompt), ...prev]);
     setPrompt("");
     requestAnimationFrame(() =>
       document.getElementById("projects")?.scrollIntoView({ behavior: "smooth" })
     );
   }, []);
 
-  // After signing in, continue with the prompt the user submitted while signed out.
+  // Resume a pending prompt after returning from Google/GitHub OAuth redirect.
   React.useEffect(() => {
-    if (user && pendingPrompt) {
-      startProject(pendingPrompt);
-      setPendingPrompt(null);
-    }
-  }, [user, pendingPrompt, startProject]);
+    if (isPending || typeof window === "undefined") return;
+    const saved = window.sessionStorage.getItem(PENDING_PROMPT_STORAGE_KEY);
+    if (!saved) return;
 
-  function handleSubmit({ prompt: text }: { prompt: string; attachments: PromptAttachment[] }) {
-    // TODO: send prompt + attachments to the agent backend.
+    if (user) {
+      window.sessionStorage.removeItem(PENDING_PROMPT_STORAGE_KEY);
+      startProject({ prompt: saved, attachments: [] });
+    } else if (socialError) {
+      // Restore the typed prompt if social sign-in failed or was cancelled.
+      window.sessionStorage.removeItem(PENDING_PROMPT_STORAGE_KEY);
+      setPrompt(saved);
+    }
+  }, [isPending, user, socialError, startProject]);
+
+  // If OAuth returned an error in the URL fragment, open the dialog to show it.
+  React.useEffect(() => {
+    if (socialError) {
+      setAuthDialogMode("sign-in");
+      setAuthDialogOpen(true);
+    }
+  }, [socialError]);
+
+  function openAuthDialog(mode: AuthDialogMode) {
+    setAuthDialogMode(mode);
+    setAuthDialogOpen(true);
+  }
+
+  function handleSubmit(payload: PendingSubmission) {
     if (!user) {
-      setPendingPrompt(text);
-      setSignInOpen(true);
+      setPendingSubmission(payload);
+      openAuthDialog("sign-in");
       return;
     }
-    startProject(text);
+    startProject(payload);
+  }
+
+  function handleBeforeSocialRedirect() {
+    const toSave = pendingSubmission?.prompt || prompt.trim();
+    if (toSave && typeof window !== "undefined") {
+      window.sessionStorage.setItem(PENDING_PROMPT_STORAGE_KEY, toSave);
+    }
+  }
+
+  function handleAuthenticated(authenticatedUser: AuthUser) {
+    setUser(authenticatedUser);
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem(PENDING_PROMPT_STORAGE_KEY);
+    }
+    if (pendingSubmission) {
+      const submission = pendingSubmission;
+      setPendingSubmission(null);
+      startProject(submission);
+    }
+  }
+
+  function handleDialogOpenChange(open: boolean) {
+    setAuthDialogOpen(open);
+    if (!open) {
+      clearSocialError();
+      if (!user) {
+        // Keep prompt text in the box, just cancel the auto-submit trigger.
+        setPendingSubmission(null);
+      }
+    }
   }
 
   function focusPrompt(text?: string) {
@@ -94,8 +153,9 @@ export function HomeView() {
       <SiteHeader
         user={user}
         isPending={isPending}
-        onSignIn={() => setSignInOpen(true)}
-        onSignOut={() => authClient.signOut()}
+        onSignIn={() => openAuthDialog("sign-in")}
+        onSignUp={() => openAuthDialog("sign-up")}
+        onSignOut={signOut}
       />
 
       <main className="relative">
@@ -169,7 +229,16 @@ export function HomeView() {
         </div>
       </footer>
 
-      <SignInDialog open={signInOpen} onOpenChange={setSignInOpen} />
+      <SignInDialog
+        open={authDialogOpen}
+        onOpenChange={handleDialogOpenChange}
+        defaultMode={authDialogMode}
+        promptPending={Boolean(pendingSubmission)}
+        externalError={socialError}
+        onClearExternalError={clearSocialError}
+        onBeforeSocialRedirect={handleBeforeSocialRedirect}
+        onAuthenticated={handleAuthenticated}
+      />
     </div>
   );
 }

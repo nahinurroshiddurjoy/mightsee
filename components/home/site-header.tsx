@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import {
   ChevronDown,
+  Coins,
   FolderKanban,
   LogOut,
   Menu,
@@ -21,13 +22,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Logo } from "@/components/home/logo";
+import type { AuthUser } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
-
-export type HeaderUser = {
-  name?: string | null;
-  email?: string | null;
-  image?: string | null;
-};
 
 const navItems = [
   { label: "Explore", href: "#explore" },
@@ -40,11 +36,13 @@ export function SiteHeader({
   user,
   isPending,
   onSignIn,
+  onSignUp,
   onSignOut,
 }: {
-  user: HeaderUser | null;
+  user: AuthUser | null;
   isPending: boolean;
   onSignIn: () => void;
+  onSignUp: () => void;
   onSignOut: () => void;
 }) {
   const [scrolled, setScrolled] = React.useState(false);
@@ -91,25 +89,33 @@ export function SiteHeader({
         {/* Actions */}
         <div className="flex items-center gap-2">
           {isPending ? (
-            <div className="h-9 w-24 animate-pulse rounded-full bg-muted" />
+            <div className="h-9 w-28 animate-pulse rounded-full bg-muted" />
           ) : user ? (
-            <UserMenu user={user} onSignOut={onSignOut} />
+            <div className="flex items-center gap-2">
+              <span
+                title="Available credits"
+                className="hidden h-9 items-center gap-1.5 rounded-full border border-violet-200/80 bg-violet-50/80 px-3 text-xs font-semibold text-violet-700 sm:inline-flex"
+              >
+                <Coins className="size-3.5" />
+                {user.credits.toLocaleString()} credits
+              </span>
+              <UserMenu user={user} onSignOut={onSignOut} />
+            </div>
           ) : (
             <>
               <button
                 type="button"
                 onClick={onSignIn}
-                className="hidden h-9 rounded-full px-4 text-sm font-medium text-foreground/80 transition-colors hover:bg-muted hover:text-foreground sm:inline-flex sm:items-center"
+                className="inline-flex h-9 items-center rounded-full px-3.5 text-sm font-medium text-foreground/80 transition-colors hover:bg-muted hover:text-foreground sm:px-4"
               >
                 Sign in
               </button>
               <button
                 type="button"
-                onClick={onSignIn}
+                onClick={onSignUp}
                 className="inline-flex h-9 items-center gap-1.5 rounded-full bg-foreground px-4 text-sm font-semibold text-background shadow-sm transition hover:bg-foreground/85"
               >
-                <span className="sm:hidden">Sign in</span>
-                <span className="hidden sm:inline">Get started</span>
+                Sign up
               </button>
             </>
           )}
@@ -140,7 +146,7 @@ export function SiteHeader({
   );
 }
 
-function UserMenu({ user, onSignOut }: { user: HeaderUser; onSignOut: () => void }) {
+function UserMenu({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
   const displayName = user.name || user.email?.split("@")[0] || "Account";
   const initials = displayName
     .split(" ")
@@ -170,6 +176,10 @@ function UserMenu({ user, onSignOut }: { user: HeaderUser; onSignOut: () => void
             {user.email && (
               <p className="truncate text-xs font-normal text-muted-foreground">{user.email}</p>
             )}
+            <p className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
+              <Coins className="size-3" />
+              {user.credits.toLocaleString()} credits available
+            </p>
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
