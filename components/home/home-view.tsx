@@ -126,6 +126,7 @@ export function HomeView() {
 
     if (user) {
       window.sessionStorage.removeItem(PENDING_PROMPT_STORAGE_KEY);
+      setPrompt(saved);
       void createProject({ prompt: saved, attachments: [] });
     } else if (socialError) {
       window.sessionStorage.removeItem(PENDING_PROMPT_STORAGE_KEY);
