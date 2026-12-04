@@ -11,13 +11,46 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 const MAX_PROMPT_LENGTH = 4000;
 
 function deriveProjectName(prompt: string): string {
+  const stopWords = new Set([
+    "a",
+    "an",
+    "the",
+    "for",
+    "with",
+    "that",
+    "and",
+    "or",
+    "to",
+    "of",
+    "in",
+    "on",
+    "app",
+    "mobile",
+    "ios",
+    "android",
+  ]);
   const cleaned = prompt
-    .replace(/^(build|create|design|make|generate)\s+(me\s+)?(an?\s+)?/i, "")
+    .replace(/^(please\s+)?(build|create|design|make|generate|develop)\s+(me\s+)?(an?\s+)?/i, "")
     .replace(/[^\w\s-]/g, " ")
     .trim();
-  const words = cleaned.split(/\s+/).filter(Boolean).slice(0, 4).join(" ");
-  if (!words) return "Untitled App";
-  const titled = words.charAt(0).toUpperCase() + words.slice(1);
+
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  const picked: string[] = [];
+  for (const w of words) {
+    if (picked.length === 0 && stopWords.has(w.toLowerCase())) continue;
+    if (picked.length >= 2 && stopWords.has(w.toLowerCase())) break;
+    picked.push(w);
+    if (picked.length >= 4) break;
+  }
+
+  while (picked.length > 1 && stopWords.has(picked[picked.length - 1].toLowerCase())) {
+    picked.pop();
+  }
+
+  if (picked.length === 0) return "Untitled App";
+  const titled = picked
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ");
   return titled.slice(0, 60);
 }
 
