@@ -1,7 +1,6 @@
 import "./globals.css";
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
-import { AuthProvider } from "@/components/auth/auth-provider";
 
 const display = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -22,9 +21,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={display.variable}>
-      <body className="min-h-dvh antialiased">
-        <AuthProvider>{children}</AuthProvider>
-      </body>
+      <body className="min-h-dvh antialiased">{children}</body>
     </html>
   );
 }
